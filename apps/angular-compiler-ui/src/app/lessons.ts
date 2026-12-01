@@ -292,6 +292,7 @@ export class DemoComponent {
     this.checked = [...this.trace.checked];
     this.updated = nodes.filter(node => mutations.some(mutation => node.element.contains(mutation.target))).map(node => node.label);
     this.runs.push({ checked: this.checked.join(', ') || 'none', updated: this.updated.map(label => label + ' counter text').join(', ') || 'none' });
+    this.detector.markForCheck();
   }
 }`;
 

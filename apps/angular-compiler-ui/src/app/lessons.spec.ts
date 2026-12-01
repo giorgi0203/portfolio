@@ -29,6 +29,7 @@ describe('Angular Learning Lab lessons', () => {
     expect(checkOrChange?.source).toContain('ChangeDetectionStrategy.Default');
     expect(checkOrChange?.source).toContain('ChangeDetectionStrategy.OnPush');
     expect(checkOrChange?.source).toContain('observer.takeRecords()');
+    expect(checkOrChange?.source).toContain('this.detector.markForCheck()');
     expect(checkOrChange?.checks.map(check => check.selector)).toEqual([
       '#increment-left', '#switch-onpush', '#increment-left', '#onpush-run'
     ]);
