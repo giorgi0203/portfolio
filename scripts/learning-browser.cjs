@@ -34,7 +34,7 @@ const {learningLessons}=require('../apps/angular-compiler-ui/src/app/lessons.ts'
    assert.notEqual(await experiment.locator('#count-'+other).getAttribute('class'),'updated');
    await experiment.locator('#switch-onpush').click();
    await experiment.locator('#increment-'+name).click();
-   assert.match(await experiment.locator('#onpush-run').innerText(),new RegExp('Checked: App, '+title+'(?:\\\\n|$)'));
+   assert.match(await experiment.locator('#onpush-run').innerText(),new RegExp('Checked: App, '+title+'(?:\\n|$)'));
    assert.match(await experiment.locator('#onpush-run').innerText(),new RegExp('Updated text: '+title+' counter text'));
    assert.equal(await experiment.locator('#component-tree .checked').count(),2);
    assert.match(await experiment.locator('lab-onpush-counter').innerText(),new RegExp(otherTitle+' counter · OnPush'));
