@@ -27,6 +27,7 @@ const {learningLessons}=require('../apps/angular-compiler-ui/src/app/lessons.ts'
    if(name==='right')await selectLesson(learningLessons.findIndex(lesson=>lesson.id==='check-or-change'));
    const other=name==='left'?'right':'left',title=name[0].toUpperCase()+name.slice(1),otherTitle=other[0].toUpperCase()+other.slice(1);
    await experiment.locator('#increment-'+name).click();
+   await experiment.locator('#default-run').getByText('Checked: App, Left, Right',{exact:true}).waitFor();
    assert.match(await experiment.locator('#default-run').innerText(),/Checked: App, Left, Right/);
    assert.match(await experiment.locator('#default-run').innerText(),new RegExp('Updated text: '+title+' counter text'));
    assert.equal(await experiment.locator('#component-tree .checked').count(),3);
@@ -34,6 +35,7 @@ const {learningLessons}=require('../apps/angular-compiler-ui/src/app/lessons.ts'
    assert.notEqual(await experiment.locator('#count-'+other).getAttribute('class'),'updated');
    await experiment.locator('#switch-onpush').click();
    await experiment.locator('#increment-'+name).click();
+   await experiment.locator('#onpush-run').getByText('Checked: App, '+title,{exact:true}).waitFor();
    assert.match(await experiment.locator('#onpush-run').innerText(),new RegExp('Checked: App, '+title+'(?:\\n|$)'));
    assert.match(await experiment.locator('#onpush-run').innerText(),new RegExp('Updated text: '+title+' counter text'));
    assert.equal(await experiment.locator('#component-tree .checked').count(),2);
