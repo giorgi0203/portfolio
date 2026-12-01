@@ -46,6 +46,9 @@ const {learningLessons}=require('../apps/angular-compiler-ui/src/app/lessons.ts'
    assert.notEqual(await experiment.locator('#count-'+other).getAttribute('class'),'updated');
   }
   await selectLesson(learningLessons.findIndex(lesson=>lesson.id==='communication'));
+  await updateSource(learningLessons.find(lesson=>lesson.id==='communication').solution);
+  await page.getByRole('button',{name:'▶ Run preview',exact:true}).click();
+  await page.frameLocator('iframe[title="Live Angular preview"]').locator('app-demo').waitFor();
   assert.equal(await page.locator('iframe[title="Live Angular preview"]').getAttribute('sandbox'),'allow-scripts');
   assert.match(await page.locator('.state-values').innerText(),/count/);
   await page.getByLabel('Experiment name',{exact:true}).fill('My saved learning experiment');await page.getByRole('button',{name:'Save',exact:true}).click();
