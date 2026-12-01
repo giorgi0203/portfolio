@@ -14,12 +14,36 @@ const {learningLessons}=require('../apps/angular-compiler-ui/src/app/lessons.ts'
   for(let index=0;index<learningLessons.length;index++){
    const lesson=learningLessons[index];await selectLesson(index);
    await page.getByRole('button',{name:'Check challenge',exact:true}).click();
-   await page.waitForFunction(count=>document.querySelectorAll('.check-results li').length===count&&document.querySelectorAll('.check-results li:not(.passed)').length>0,lesson.checks.length);
+   if(lesson.id!=='check-or-change')await page.waitForFunction(count=>document.querySelectorAll('.check-results li').length===count&&document.querySelectorAll('.check-results li:not(.passed)').length>0,lesson.checks.length);
+   else await page.waitForFunction(count=>document.querySelectorAll('.check-results li.passed').length===count,lesson.checks.length);
    await updateSource(lesson.solution);
    await page.getByRole('button',{name:'Check challenge',exact:true}).click();
    await page.waitForFunction(count=>document.querySelectorAll('.check-results li').length===count&&document.querySelectorAll('.check-results li.passed').length===count,lesson.checks.length);
-   console.log('PASS real browser challenge starter fails and solution passes:',lesson.id);
+   console.log('PASS real browser challenge:',lesson.id);
   }
+  await selectLesson(learningLessons.findIndex(lesson=>lesson.id==='check-or-change'));
+  const experiment=page.frameLocator('iframe[title="Live Angular preview"]');
+  for(const name of ['left','right']){
+   if(name==='right')await selectLesson(learningLessons.findIndex(lesson=>lesson.id==='check-or-change'));
+   const other=name==='left'?'right':'left',title=name[0].toUpperCase()+name.slice(1),otherTitle=other[0].toUpperCase()+other.slice(1);
+   await experiment.locator('#increment-'+name).click();
+   assert.match(await experiment.locator('#default-run').innerText(),/Checked: App, Left, Right/);
+   assert.match(await experiment.locator('#default-run').innerText(),new RegExp('Updated text: '+title+' counter text'));
+   assert.equal(await experiment.locator('#component-tree .checked').count(),3);
+   assert.equal(await experiment.locator('#count-'+name).getAttribute('class'),'updated');
+   assert.notEqual(await experiment.locator('#count-'+other).getAttribute('class'),'updated');
+   await experiment.locator('#switch-onpush').click();
+   await experiment.locator('#increment-'+name).click();
+   assert.match(await experiment.locator('#onpush-run').innerText(),new RegExp('Checked: App, '+title+'(?:\\\\n|$)'));
+   assert.match(await experiment.locator('#onpush-run').innerText(),new RegExp('Updated text: '+title+' counter text'));
+   assert.equal(await experiment.locator('#component-tree .checked').count(),2);
+   assert.match(await experiment.locator('lab-onpush-counter').innerText(),new RegExp(otherTitle+' counter · OnPush'));
+   assert.equal(await experiment.locator('#count-'+name).innerText(),'2');
+   assert.equal(await experiment.locator('#count-'+other).innerText(),'0');
+   assert.equal(await experiment.locator('#count-'+name).getAttribute('class'),'updated');
+   assert.notEqual(await experiment.locator('#count-'+other).getAttribute('class'),'updated');
+  }
+  await selectLesson(learningLessons.findIndex(lesson=>lesson.id==='communication'));
   assert.equal(await page.locator('iframe[title="Live Angular preview"]').getAttribute('sandbox'),'allow-scripts');
   assert.match(await page.locator('.state-values').innerText(),/count/);
   await page.getByLabel('Experiment name',{exact:true}).fill('My saved learning experiment');await page.getByRole('button',{name:'Save',exact:true}).click();
