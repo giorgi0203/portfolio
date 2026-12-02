@@ -1,3 +1,4 @@
+import { reportsAvailable, reportsEnabled, setErrorReports } from './error-reports';
 import { Component, inject, signal, computed, ViewChild, ElementRef, OnInit, OnDestroy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
@@ -16,6 +17,9 @@ interface Change {name:string;before:string;after:string;}
 const localKey='giorgi-learning-v1';
 @Component({selector:'app-root',standalone:true,imports:[CommonModule,FormsModule,CodeEditorComponent,CompilerExplorerComponent],templateUrl:'./app.html',styleUrl:'./app.css'})
 export class App implements OnInit,OnDestroy {
+ readonly reportsAvailable = reportsAvailable;
+ readonly reportsEnabled = reportsEnabled;
+ readonly setErrorReports = setErrorReports;
  @ViewChild('previewFrame') previewFrame?:ElementRef<HTMLIFrameElement>;
  private readonly compilerService=inject(CompilerApiService);
  private readonly sanitizer=inject(DomSanitizer);
