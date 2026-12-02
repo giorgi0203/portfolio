@@ -1,4 +1,4 @@
-/** Real rendered Angular inspection and real AOT output; one compile request per run. */
+/** Real rendered Angular inspection and real AOT output. */
 const assert = require('node:assert/strict');
 const http = require('node:http');
 const fs = require('node:fs');
@@ -130,6 +130,32 @@ async function localHarness() {
     await page.locator('app-compiler-explorer .compiler-comment').first().waitFor({state:'detached'});
     assert.equal(await page.locator('app-compiler-explorer .compiler-comment').count(), 0);
     console.log('PASS real AOT output, annotations, source link, raw view and edited-during-compile stale labelling');
+
+    await page.unroute('**/api/compile');
+    const staticTitle = `import { Component, signal } from '@angular/core';
+@Component({selector:'app-demo', standalone:true, template:\`
+<div title="Hello">Hello</div>
+\`})
+export class DemoComponent { name = signal('World'); }`;
+    const dynamicTitle = staticTitle.replace('title="Hello"', '[title]="name()"');
+    await editor(staticTitle);
+    await page.getByRole('button', { name: 'Compile AOT', exact: true }).click();
+    await page.getByRole('button', { name: 'Pin compiled template', exact: true }).waitFor();
+    await page.getByRole('button', { name: 'Pin compiled template', exact: true }).click();
+    await editor(dynamicTitle);
+    await page.getByText(/After result is stale/).waitFor();
+    await page.getByRole('button', { name: 'Compile AOT', exact: true }).click();
+    const comparison = page.locator('.comparison');
+    await comparison.getByText(/dynamic binding.*needs an update instruction/).waitFor();
+    assert.match(await comparison.innerText(), /static attribute.*does not need an update instruction/);
+    assert.match(await comparison.innerText(), /Approximate generated-code source match/);
+    assert.deepEqual(await comparison.locator('.source-comparison mark').allTextContents(), ['<div title="Hello">Hello</div>', '<div [title]="name()">Hello</div>']);
+    const comparedCode = await comparison.locator('.generated-comparison pre').allTextContents();
+    assert.equal(comparedCode.length, 2);
+    assert.match(comparedCode[1], /ɵɵ(?:dom)?property\(["']title["']/i);
+    assert.notEqual(comparedCode[0], comparedCode[1]);
+    await page.getByRole('button', { name: 'Unpin compilation', exact: true }).click();
+    console.log('PASS pinned real AOT before/after comparison, changed line and stale labelling');
 
     // Repeated nodes share a template range but must expose each real row's context.
     const list = learningLessons.find(lesson => lesson.id === 'lists').solution;

@@ -9,10 +9,13 @@ const {learningLessons}=require('../apps/angular-compiler-ui/src/app/lessons.ts'
   const base=process.env.LAB_URL||'http://127.0.0.1:3392/';
   await page.goto(base,{waitUntil:'domcontentloaded'});await page.getByRole('heading',{level:1}).waitFor();
   await page.locator('app-code-editor .monaco-editor').waitFor();
-  const selectLesson=async index=>{await page.getByRole('navigation',{name:'Learning lessons'}).getByRole('button').nth(index).click();await page.frameLocator('iframe[title="Live Angular preview"]').locator('app-demo').waitFor();};
+  const selectLesson = async lesson => {
+   await page.getByRole('navigation', {name: 'Learning lessons'}).getByRole('button', {name: lesson.title}).click();
+   await page.frameLocator('iframe[title="Live Angular preview"]').locator('app-demo').waitFor();
+  };
   const updateSource=async source=>{await page.evaluate(value=>{const model=window.monaco.editor.getModels().find(model=>model.getLanguageId()==='typescript');model.setValue(value);},source);};
-  for(let index=0;index<learningLessons.length;index++){
-   const lesson=learningLessons[index];await selectLesson(index);
+  for(const lesson of learningLessons){
+   await selectLesson(lesson);
    await page.getByRole('button',{name:'Check challenge',exact:true}).click();
    await page.waitForFunction(count=>document.querySelectorAll('.check-results li').length===count&&document.querySelectorAll('.check-results li:not(.passed)').length>0,lesson.checks.length);
    await updateSource(lesson.solution);
@@ -20,8 +23,14 @@ const {learningLessons}=require('../apps/angular-compiler-ui/src/app/lessons.ts'
    await page.waitForFunction(count=>document.querySelectorAll('.check-results li').length===count&&document.querySelectorAll('.check-results li.passed').length===count,lesson.checks.length);
    console.log('PASS real browser challenge starter fails and solution passes:',lesson.id);
   }
+  // The shared experiment below exercises the parent counter and its child output.
+  const communication = learningLessons.find(lesson => lesson.id === 'communication');
+  assert.ok(communication, 'The sharing scenario requires the communication lesson');
+  await selectLesson(communication);
+  await updateSource(communication.solution);
+  await page.getByRole('button', {name: '▶ Run preview', exact: true}).click();
+  await page.locator('.state-values').getByText('count', {exact: true}).waitFor();
   assert.equal(await page.locator('iframe[title="Live Angular preview"]').getAttribute('sandbox'),'allow-scripts');
-  assert.match(await page.locator('.state-values').innerText(),/count/);
   await page.getByLabel('Experiment name',{exact:true}).fill('My saved learning experiment');await page.getByRole('button',{name:'Save',exact:true}).click();
   await page.locator('.load-experiment').filter({hasText:'My saved learning experiment'}).waitFor();
   await page.getByRole('button',{name:'Share ↗',exact:true}).click();
