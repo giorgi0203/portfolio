@@ -1,0 +1,61 @@
+name: Learning Lab review evidence
+on:
+  pull_request:
+    types: [opened, reopened, ready_for_review, synchronize]
+    paths:
+      - 'apps/angular-compiler-ui/**'
+      - 'scripts/learning-browser.cjs'
+      - 'scripts/kan/review-evidence.cjs'
+      - '.github/workflows/kan-review.yml'
+permissions:
+  contents: read
+concurrency:
+  group: lab-review-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  review:
+    if: github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          path: .kan-review-tools
+          sparse-checkout: scripts/kan
+          persist-credentials: false
+      - name: Keep the review script outside the Nx workspace
+        run: |
+          cp .kan-review-tools/scripts/kan/review-evidence.cjs "$RUNNER_TEMP/kan-review-evidence.cjs"
+          rm -rf .kan-review-tools
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --legacy-peer-deps --no-audit --no-fund
+      - run: npx nx build angular-compiler-ui
+      - run: npx nx test angular-compiler-ui --watch=false
+      - name: Run browser checks and capture review evidence
+        env:
+          CHROME_PATH: /usr/bin/google-chrome
+          EXPECT_CHECK_OR_CHANGE: ${{ contains(github.event.pull_request.head.ref, 'kan-1-') || startsWith(github.event.pull_request.title, 'KAN-1:') }}
+        run: |
+          npm install --prefix "$RUNNER_TEMP/browser" --ignore-scripts --no-audit --no-fund playwright@1.56.1
+          export PLAYWRIGHT_MODULE="$RUNNER_TEMP/browser/node_modules/playwright"
+          python3 -m http.server 3392 --bind 127.0.0.1 --directory dist/apps/angular-compiler-ui/browser >"$RUNNER_TEMP/lab-http.log" 2>&1 &
+          server=$!
+          trap 'kill "$server"' EXIT
+          curl --fail --retry 8 --retry-connrefused --retry-delay 1 http://127.0.0.1:3392/ -o /dev/null
+          node "$RUNNER_TEMP/kan-review-evidence.cjs"
+          node scripts/learning-browser.cjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: lab-review-pr-${{ github.event.pull_request.number }}-${{ github.event.pull_request.head.sha }}
+          path: review-evidence/
+          if-no-files-found: warn
+          retention-days: 14

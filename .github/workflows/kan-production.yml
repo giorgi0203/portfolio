@@ -1,0 +1,45 @@
+name: Record verified Learning Lab release
+on:
+  workflow_run:
+    workflows: [Deploy Learning Lab compiler inspector]
+    types: [completed]
+permissions:
+  actions: read
+  contents: read
+  pull-requests: read
+  deployments: write
+jobs:
+  report:
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      contains(fromJSON('["push","workflow_dispatch"]'), github.event.workflow_run.event) &&
+      contains(fromJSON('["main","codex/portfolio-subdomains"]'), github.event.workflow_run.head_branch)
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Identify the release verified by HTTPS on the droplet
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_RUN_ID: ${{ github.event.workflow_run.id }}
+        run: |
+          set -euo pipefail
+          jobs=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$RELEASE_RUN_ID/jobs?filter=latest&per_page=100" --jq '.jobs[] | select(.name == "deploy" and .conclusion == "success") | .id')
+          [[ "$jobs" =~ ^[0-9]+$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/jobs/$jobs/logs" > "$RUNNER_TEMP/learning-lab-release.log"
+          python3 - "$RUNNER_TEMP/learning-lab-release.log" <<'PY'
+          import os, pathlib, re, sys
+          log = pathlib.Path(sys.argv[1]).read_text(errors='replace')
+          verified = set(re.findall(r'PASS inspected Learning Lab release ([0-9a-f]{40});', log))
+          if len(verified) != 1:
+              sys.exit('Expected exactly one HTTPS-verified Learning Lab source commit in the deploy log')
+          with open(os.environ['GITHUB_ENV'], 'a') as env:
+              print('DEPLOYED_SHA=' + verified.pop(), file=env)
+          PY
+      - name: Publish the verified release and included KAN pull requests
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/kan/deployment.mjs production

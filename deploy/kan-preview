@@ -1,0 +1,56 @@
+#!/usr/bin/env python3
+"""Publish static Learning Lab previews as the unprivileged deploy user."""
+import os
+from pathlib import Path
+import re
+import shutil
+import sys
+import tarfile
+import tempfile
+
+command, number, *rest = sys.argv[1:]
+if not re.fullmatch(r'[1-9][0-9]{0,8}', number):
+    sys.exit('Invalid pull request number')
+base = Path('/var/www/kan-previews')
+release = base / ('pr-' + number)
+if command == 'remove' and not rest:
+    if release.is_symlink():
+        previous = release.resolve()
+        release.unlink()
+        if previous.parent == base and previous.name.startswith('.pr-' + number + '-'):
+            shutil.rmtree(previous)
+    sys.exit(0)
+if command != 'publish' or len(rest) != 1 or not re.fullmatch(r'[0-9]+-[0-9]+', rest[0]):
+    sys.exit('Expected publish PR RUN-ATTEMPT or remove PR')
+upload = Path.home() / 'kan-preview-upload' / rest[0]
+stage = Path(tempfile.mkdtemp(prefix='.pr-' + number + '-', dir=base))
+try:
+    with tarfile.open(upload / 'preview.tgz', 'r:gz') as archive:
+        unpacked = 0
+        for count, entry in enumerate(archive, start=1):
+            unpacked += entry.size
+            if count > 5000 or unpacked > 256 * 1024 * 1024:
+                raise ValueError('Preview archive exceeds the static build limits')
+            destination = (stage / entry.name).resolve()
+            if not destination.is_relative_to(stage) or not (entry.isfile() or entry.isdir()):
+                raise ValueError('Invalid static entry')
+            if entry.isdir():
+                destination.mkdir(exist_ok=True, parents=True)
+            else:
+                destination.parent.mkdir(exist_ok=True, parents=True)
+                with archive.extractfile(entry) as source, destination.open('xb') as target:
+                    shutil.copyfileobj(source, target)
+                destination.chmod(0o644)
+    if not (stage / 'index.html').is_file() or not (stage / 'preview/runtime.js').is_file():
+        raise ValueError('Incomplete Learning Lab build')
+    stage.chmod(0o755)
+    old = release.resolve() if release.is_symlink() else None
+    temporary_link = base / ('.next-' + number + '-' + rest[0])
+    temporary_link.symlink_to(stage.name)
+    os.replace(temporary_link, release)
+    if old and old.parent == base and old.name.startswith('.pr-' + number + '-'):
+        shutil.rmtree(old)
+finally:
+    if release.resolve() != stage:
+        shutil.rmtree(stage, ignore_errors=True)
+    shutil.rmtree(upload, ignore_errors=True)

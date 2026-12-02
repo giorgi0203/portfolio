@@ -1,0 +1,16 @@
+# Append to the existing Sentry integration's resources after creating the project.
+kind: issue
+selector:
+  query: '.project.slug == "angular-learning-lab" and .issueCategory == "error"'
+port:
+  entity:
+    mappings:
+      identifier: .id | tostring
+      title: .title
+      blueprint: '"kanSentryError"'
+      properties:
+        affectedUsers: .userCount // 0
+        issueUrl: .permalink
+        project: .project.slug
+        status: .status
+        release: .lastRelease.version // null

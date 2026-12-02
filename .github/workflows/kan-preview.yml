@@ -1,0 +1,140 @@
+name: Learning Lab PR preview
+on:
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: Open portfolio PR number
+        required: true
+        type: number
+  pull_request_target:
+    types: [closed]
+permissions: {}
+concurrency:
+  group: lab-preview-${{ inputs.pr_number || github.event.pull_request.number }}
+  cancel-in-progress: false
+env:
+  PR_NUMBER: ${{ inputs.pr_number || github.event.pull_request.number }}
+jobs:
+  resolve:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: read
+      contents: read
+    outputs:
+      sha: ${{ steps.pr.outputs.sha }}
+    steps:
+      - name: Verify the preview host is ready
+        env:
+          READY: ${{ vars.KAN_PREVIEWS_ENABLED }}
+          HOST_KEY: ${{ vars.DROPLET_HOST_FINGERPRINT }}
+        run: |
+          if [[ "$READY" != true || -z "$HOST_KEY" ]]; then
+            echo "::error::Configure the droplet preview host and SSH fingerprint before requesting a preview."
+            exit 1
+          fi
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - id: pr
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/kan/deployment.mjs resolve
+  build:
+    needs: resolve
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.resolve.outputs.sha }}
+          persist-credentials: false
+      - name: Build the PR in a container without runner credentials
+        run: |
+          docker run --rm --user "$(id -u):$(id -g)" --cap-drop ALL --security-opt=no-new-privileges \
+            -e HOME=/tmp -e NX_DAEMON=false -e NX_ISOLATE_PLUGINS=false \
+            -v "$GITHUB_WORKSPACE:/work" -w /work node:24-bookworm \
+            sh -ec 'npm ci --legacy-peer-deps --no-audit --no-fund && npx nx build angular-compiler-ui'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: preview-static
+          path: dist/apps/angular-compiler-ui/browser/
+          if-no-files-found: error
+          retention-days: 1
+  publish:
+    needs: [resolve, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      deployments: write
+      pull-requests: read
+    env:
+      DEPLOYED_SHA: ${{ needs.resolve.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: preview-static
+          path: static
+      - name: Prepare static files and verify the PR still points at this build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          test -f static/index.html && test -f static/preview/runtime.js
+          test -z "$(find static -type l -print -quit)"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" --jq '.state + " " + .head.sha')" = "open $DEPLOYED_SHA"
+          printf '%s\n' "$DEPLOYED_SHA" >static/kan-preview-revision.txt
+          tar -C static -czf preview.tgz .
+      - uses: appleboy/scp-action@v0.1.7
+        with:
+          host: ${{ secrets.DROPLET_HOST }}
+          username: ${{ secrets.DROPLET_USERNAME }}
+          key: ${{ secrets.DROPLET_SSH_KEY }}
+          passphrase: ${{ secrets.DROPLET_SSH_PASSPHRASE }}
+          fingerprint: ${{ vars.DROPLET_HOST_FINGERPRINT }}
+          source: preview.tgz
+          target: kan-preview-upload/${{ github.run_id }}-${{ github.run_attempt }}
+      - uses: appleboy/ssh-action@v1.0.0
+        with:
+          host: ${{ secrets.DROPLET_HOST }}
+          username: ${{ secrets.DROPLET_USERNAME }}
+          key: ${{ secrets.DROPLET_SSH_KEY }}
+          passphrase: ${{ secrets.DROPLET_SSH_PASSPHRASE }}
+          fingerprint: ${{ vars.DROPLET_HOST_FINGERPRINT }}
+          envs: PR_NUMBER,GITHUB_RUN_ID,GITHUB_RUN_ATTEMPT
+          script: /usr/local/bin/kan-preview publish "$PR_NUMBER" "$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+      - name: Verify the exact deployed preview and record it
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$(curl --fail --retry 4 --max-time 25 "https://pr-$PR_NUMBER.preview.giorgi.app/kan-preview-revision.txt")" = "$DEPLOYED_SHA"
+          node scripts/kan/deployment.mjs preview
+  cleanup:
+    if: github.event_name == 'pull_request_target' && github.event.pull_request.head.repo.full_name == github.repository && vars.KAN_PREVIEWS_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      deployments: write
+    steps:
+      - name: Remove preview files
+        uses: appleboy/ssh-action@v1.0.0
+        with:
+          host: ${{ secrets.DROPLET_HOST }}
+          username: ${{ secrets.DROPLET_USERNAME }}
+          key: ${{ secrets.DROPLET_SSH_KEY }}
+          passphrase: ${{ secrets.DROPLET_SSH_PASSPHRASE }}
+          fingerprint: ${{ vars.DROPLET_HOST_FINGERPRINT }}
+          envs: PR_NUMBER
+          script: /usr/local/bin/kan-preview remove "$PR_NUMBER"
+      - name: Mark recorded previews inactive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eo pipefail
+          gh api --paginate "repos/$GITHUB_REPOSITORY/deployments?environment=learning-lab-preview-pr-$PR_NUMBER" --jq '.[].id' |
+            while read -r id; do
+              gh api --method POST "repos/$GITHUB_REPOSITORY/deployments/$id/statuses" -f state=inactive >/dev/null
+            done
