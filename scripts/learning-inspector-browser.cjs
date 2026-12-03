@@ -99,7 +99,7 @@ async function localHarness() {
     for (const [index, id] of [increment.id, increment.id, countBlock.id, countBlock.id].entries()) {
       await trace.locator('button').nth(index).click();
       await waitSelection(id);
-      assert.equal(await trace.locator('button').nth(index).getAttribute('aria-pressed'), 'true');
+      await page.waitForFunction(index => document.querySelectorAll('[data-testid="render-trace"] button')[index]?.getAttribute('aria-pressed') === 'true', index);
       await page.locator('.learning-source-highlight').first().waitFor();
     }
     await page.getByRole('button', { name: 'Unpin selection', exact: true }).click();
@@ -203,6 +203,9 @@ export class DemoComponent {groups=[{name:'Outer group',items:[{label:'Inner-one
     await page.waitForFunction(()=>{const selection=[...window.__labInspectionPackets].reverse().find(packet=>packet.type==='learning:inspect')?.selection;return selection?.blockId===null&&selection?.tag==='button';});
     assert.match((await currentSelection()).reason,/not statically mapped|no exact source/i);
     await preview().getByText('Value 0',{exact:true}).waitFor();
+    await preview().locator('#unmapped').click();
+    await page.getByRole('region', { name: 'Why did this render?' }).getByText(/Trace unavailable/).waitFor();
+    assert.equal(await page.getByTestId('render-trace').count(), 0);
     console.log('PASS nested-scope limits and explicitly unmapped computed templates');
     await page.screenshot({ path: '/tmp/learning-inspector-desktop.png', fullPage: true });
     await page.setViewportSize({ width: 390, height: 844 });
