@@ -44,6 +44,7 @@ export class PreviewInspector {
   private serial=0;
   private lastHover=0;
   private lastEvent:{blockId:string|null;eventName:string;handler:string}|null=null;
+  private pendingTrace:{eventId:string;bindingId:string;name:string;beforeText:string}|null=null;
   constructor(private mount:Element,private send:Sender){
     this.overlay=document.createElement('div');this.overlay.setAttribute('data-lab-overlay','');
     this.overlay.style.cssText='display:none;position:fixed;pointer-events:none;z-index:2147483647;outline:2px solid #4e925f;background:rgba(116,172,88,.09);box-shadow:0 0 0 1px white;box-sizing:border-box;border-radius:3px';
@@ -52,7 +53,7 @@ export class PreviewInspector {
     document.addEventListener('click',this.click,true);document.addEventListener('input',this.event,true);document.addEventListener('change',this.event,true);document.addEventListener('keydown',this.key,true);
     window.addEventListener('scroll',this.position,true);window.addEventListener('resize',this.position);
   }
-  reset(blocks:MappedBlock[]){this.blocks=new Map(blocks.map(block=>[block.id,block]));this.selected=null;this.selectedId=null;this.pinned=false;this.lastEvent=null;this.serial=0;this.hide();this.send('learning:inspect',{selection:null});}
+  reset(blocks:MappedBlock[]){this.blocks=new Map(blocks.map(block=>[block.id,block]));this.selected=null;this.selectedId=null;this.pinned=false;this.lastEvent=null;this.pendingTrace=null;this.serial=0;this.hide();this.send('learning:inspect',{selection:null});}
   setEnabled(enabled:boolean){this.enabled=enabled;if(!enabled){this.pinned=false;this.selected=null;this.selectedId=null;this.hide();this.send('learning:inspect',{selection:null});}}
   unpin(){this.pinned=false;this.refresh();}
   focusBlock(id:string,pin=true){
@@ -71,6 +72,25 @@ export class PreviewInspector {
     const element=this.element(event.target);if(!element||!this.mount.contains(element))return;
     const block=this.blocks.get(element.getAttribute('data-lab-node')||'');
     this.lastEvent={blockId:block?.id||null,eventName:event.type,handler:block?.bindings.filter(binding=>(binding.kind==='event'||binding.kind==='two-way')&&binding.name===event.type).map(binding=>binding.expression).join('; ').slice(0,500)||''};
+    this.pendingTrace=null;
+    if(event.type==='click'){
+      this.send('learning:trace',{trace:null});
+      const match=this.lastEvent.handler.match(/^(?:this\.)?([A-Za-z_$][\w$]*)\.(?:update|set)\s*\([^;]*\)\s*;?$/);
+      if(block&&match){
+        const name=match[1];
+        const binding=[...this.blocks.values()].find(candidate=>candidate.component===block.component&&candidate.bindings.some(item=>item.kind==='text'&&item.expression.replace(/\s+/g,'').includes(`{{${name}()}}`)));
+        const target=binding&&this.mount.querySelector<Element>(`[data-lab-node="${binding.id}"]`);
+        try{
+          const debug=core.getDebugNode(element) as core.DebugElement|null;
+          const owner=debug?.context as Record<string,unknown>|undefined;
+          const descriptor=owner&&Object.getOwnPropertyDescriptor(owner,name);
+          if(binding&&target&&descriptor&&'value' in descriptor&&core.isSignal(descriptor.value)){
+            const pending={eventId:block.id,bindingId:binding.id,name,beforeText:target.textContent||''};this.pendingTrace=pending;
+            setTimeout(()=>{if(this.pendingTrace===pending)this.pendingTrace=null;},1000);
+          }
+        }catch{ /* Debug context is optional. */ }
+      }
+    }
     this.activity('event','Browser event dispatched',[]);
   };
   private key=(event:KeyboardEvent)=>{if(event.key==='Escape')this.unpin();};
@@ -106,6 +126,14 @@ export class PreviewInspector {
   }
   refresh(){this.position();if(this.selectedId||this.selected)this.send('learning:inspect',{selection:this.selection()});}
   rendered(changes:Array<{name:string;before:string;after:string}>,mutated:boolean){
+    if(mutated&&this.pendingTrace){
+      const pending=this.pendingTrace,change=changes.find(item=>item.name===pending.name);
+      const target=this.mount.querySelector<Element>(`[data-lab-node="${pending.bindingId}"]`);
+      if(change&&target&&target.textContent!==pending.beforeText){
+        this.send('learning:trace',{trace:{eventId:pending.eventId,bindingId:pending.bindingId,name:pending.name,value:change.after,text:clean(target.textContent||'',700)}});
+        this.pendingTrace=null;
+      }
+    }
     this.refresh();if(mutated)this.activity('render','Angular DOM bindings refreshed',changes);
   }
   private activity(kind:InspectionActivity['kind'],phase:string,changes:InspectionActivity['changes']){
