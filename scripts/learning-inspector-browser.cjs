@@ -90,7 +90,22 @@ async function localHarness() {
     await page.getByRole('region', { name: 'Angular activity', exact: true }).waitFor();
     await page.waitForFunction(() => window.__labInspectionPackets.some(packet => packet.type === 'learning:activity' && packet.activity?.kind === 'event' && packet.activity?.eventName === 'click' && packet.activity?.handler.includes('count.update')));
     await page.waitForFunction(() => window.__labInspectionPackets.some(packet => packet.type === 'learning:activity' && packet.activity?.kind === 'render'));
+    const trace = page.getByTestId('render-trace');
+    await trace.waitFor();
+    assert.deepEqual(await trace.locator('button').allTextContents(), ['Event handler', 'Signal write', 'Template binding read', 'Counter text update']);
+    assert.deepEqual(await trace.locator('li small:first-of-type').allTextContents(), ['count = 1', 'count = 1', 'count = 1', 'count = 1']);
+    assert.match(await page.getByRole('region', { name: 'Why did this render?' }).innerText(), /Approximate trace/);
+    const countBlock = blocks.find(block => block.bindings.some(binding => binding.kind === 'text' && binding.expression.includes('count()')));
+    for (const [index, id] of [increment.id, increment.id, countBlock.id, countBlock.id].entries()) {
+      await trace.locator('button').nth(index).click();
+      await waitSelection(id);
+      assert.equal(await trace.locator('button').nth(index).getAttribute('aria-pressed'), 'true');
+      await page.locator('.learning-source-highlight').first().waitFor();
+    }
     await page.getByRole('button', { name: 'Unpin selection', exact: true }).click();
+    await preview().locator('#increment').click();
+    await page.waitForFunction(() => { const values = [...document.querySelectorAll('[data-testid="render-trace"] li small:first-of-type')]; return values.length === 4 && values.every(item => item.textContent.trim() === 'count = 2'); });
+    assert.deepEqual(await trace.locator('li small:first-of-type').allTextContents(), ['count = 2', 'count = 2', 'count = 2', 'count = 2']);
     console.log('PASS exact source block, non-evaluating hover, live values, pinned selection and real event/render activity');
 
     // Hold the one real compiler reply so edits made while compiling are accurately labelled stale.
@@ -111,6 +126,7 @@ async function localHarness() {
     if(compiledResponse.status!==200||!compiledResponse.body.ok){releaseReply();throw new Error('Actual AOT failed: '+JSON.stringify(compiledResponse));}
     await editor('// New edit after compilation began.\n\n'+signals);
     await page.locator('.stale-preview').waitFor();
+    assert.equal(await trace.locator('button').first().isDisabled(), true);
     await preview().locator('h2').hover();
     await page.locator('[data-testid="inspection-range"]').waitFor();
     assert.equal(await page.locator('[data-testid="inspection-range"]').isDisabled(),true);

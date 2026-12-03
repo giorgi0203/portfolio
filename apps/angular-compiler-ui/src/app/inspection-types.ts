@@ -39,3 +39,10 @@ export interface InspectionActivity {
   handler: string;
   changes: Array<{name:string; before:string; after:string}>;
 }
+export interface InspectionTrace {
+  eventId: string;
+  bindingId: string;
+  name: string;
+  value: string;
+  text: string;
+}

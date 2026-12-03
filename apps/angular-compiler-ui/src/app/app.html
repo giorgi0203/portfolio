@@ -47,6 +47,20 @@
         @if(inspectionTruncated()){<p class="subtle">The first 300 template blocks are available for inspection.</p>}
       </section>
       <section class="state-panel" aria-label="Live reactivity"><div class="section-heading"><h3>Follow the state</h3><small>{{batches()}} DOM update batches</small></div><p class="subtle">Interact with the preview. Signal and property values update here.</p>@if(stateEntries().length){<div class="state-values">@for(entry of stateEntries();track entry[0]){<div><code>{{entry[0]}}</code><pre>{{entry[1]}}</pre></div>}</div>}@else{<p class="empty-state">Run a component to inspect its state.</p>}@if(changes().length){<div class="change-list">@for(change of changes();track change.name){<p><code>{{change.name}}</code><span>{{change.before}} <b>→</b> {{change.after}}</span></p>}</div>}</section>
+      <section class="activity-panel" aria-label="Why did this render?" aria-live="polite">
+        <div class="section-heading"><h3>Why did this render?</h3></div>
+        @if(trace();as current){
+          <p class="subtle">Approximate trace inferred from the click binding, observed signal value and changed text. Values show the same post-update snapshot, not values sampled at each execution step.</p>
+          @if(previewStale()){<p class="mapping-notice">Run the latest source to select trace mappings; this trace belongs to the previous run.</p>}
+          <ol class="activity-list" data-testid="render-trace">
+            @for(label of ['Event handler','Signal write','Template binding read','Counter text update'];track $index){
+              <li><div><button class="source-link" [disabled]="previewStale()" [attr.aria-pressed]="selectedTraceStep()===$index" (click)="selectTraceStep($index)">{{label}}</button><small>{{current.name}} = {{current.value}}</small>@if($index===3){<small>{{current.text}}</small>}</div></li>
+            }
+          </ol>
+        }@else if(traceAttempted()){
+          <p class="subtle">Trace unavailable: this click or its changed text does not have a supported direct signal-write and template mapping.</p>
+        }@else{<p class="subtle">Click Increment in the preview to trace a supported signal update.</p>}
+      </section>
       <section class="activity-panel" aria-label="Angular activity"><div class="section-heading"><h3>Last observed activity</h3><small>Last {{activities().length}} observations</small></div><p class="subtle">Browser events, handler bindings and subsequent DOM update batches.</p>@if(lastActivity();as activity){<p class="current-activity"><strong>{{activity.phase}}</strong>@if(activity.handler){<code>{{activity.handler}}</code>}</p>}<ol class="activity-list">@for(activity of activities();track $index){<li [class.event-activity]="activity.kind==='event'"><span>{{activity.kind==='event'?'EVENT':'RENDER'}}</span><div><strong>{{activity.phase}}</strong>@if(activity.eventName){<small>{{activity.eventName}}</small>}@if(activity.handler){<code>{{activity.handler}}</code>}@for(change of activity.changes;track $index){<small>{{change.name}}: {{change.before}} → {{change.after}}</small>}</div></li>}@empty{<li class="activity-empty">Click a button or edit an input in the preview.</li>}</ol></section>
     </section>
     <section class="compiler-pane pane" [class.mobile-hidden]="mobileTab()!=='compiler'" aria-label="Compiler workspace">

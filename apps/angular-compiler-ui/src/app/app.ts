@@ -6,7 +6,7 @@ import { DomSanitizer, type SafeHtml } from '@angular/platform-browser';
 import { CompilerApiService, type CompilationOutcome } from './services/compiler-api.service';
 import { CodeEditorComponent } from './components/code-editor/code-editor.component';
 import { CompilerExplorerComponent } from './components/compiler-explorer/compiler-explorer.component';
-import type { InspectionActivity, InspectionBlock, InspectionSelection } from './inspection-types';
+import type { InspectionActivity, InspectionBlock, InspectionSelection, InspectionTrace } from './inspection-types';
 import type { SourceEditorRange } from './components/code-editor/code-editor.component';
 import { learningLessons, type LearningLesson } from './lessons';
 import { previewDocument } from './preview-document';
@@ -33,6 +33,7 @@ export class App implements OnInit,OnDestroy {
  results=signal<CheckResult[]>([]);state=signal<Record<string,string>>({});changes=signal<Change[]>([]);batches=signal(0);
  hintCount=signal(0);showLibrary=signal(false);showGuide=signal(false);mobileTab=signal<'editor'|'preview'|'compiler'|'learn'>('editor');
  compiledSource=signal('');previewSource=signal('');inspectionEnabled=signal(true);inspectionBlocks=signal<InspectionBlock[]>([]);inspection=signal<InspectionSelection|null>(null);activities=signal<InspectionActivity[]>([]);inspectionTruncated=signal(false);inspectionUnmapped=signal<string[]>([]);sourceRange=signal<SourceEditorRange|null>(null);
+ trace=signal<InspectionTrace|null>(null);traceAttempted=signal(false);selectedTraceStep=signal(-1);
  readonly previewStale=computed(()=>!!this.previewHtml()&&!!this.previewSource()&&this.previewSource()!==this.componentTs());
  readonly inspectedBlock=computed(()=>this.inspectionBlocks().find(block=>block.id===this.inspection()?.blockId)||null);
  readonly inspectedValues=computed(()=>Object.entries(this.inspection()?.values||{}));
@@ -51,6 +52,7 @@ export class App implements OnInit,OnDestroy {
   if(data.type==='learning:inspection-map')this.receiveInspectionMap(data);
   if(data.type==='learning:inspect')this.receiveInspection(data.selection);
   if(data.type==='learning:activity')this.receiveActivity(data.activity);
+  if(data.type==='learning:trace')this.receiveTrace(data.trace);
   if(data.type==='learning:rendered'){clearTimeout(this.previewTimer);this.previewStatus.set('running');this.sendPreview('learning:inspect-mode',{enabled:this.inspectionEnabled()});}
   if(data.type==='learning:error'){clearTimeout(this.previewTimer);this.previewStatus.set('error');this.previewError.set(String(data.message||'Preview failed').slice(0,4000));}
   if(data.type==='learning:state'&&data.state&&typeof data.state==='object'){
@@ -78,7 +80,7 @@ export class App implements OnInit,OnDestroy {
   this.previewHtml.set(this.sanitizer.bypassSecurityTrustHtml(previewDocument(location.origin,this.channel)));
   this.previewTimer=setTimeout(()=>{if(this.previewStatus()==='loading'){this.previewStatus.set('error');this.previewError.set('The preview could not start. Check your code, then press Run preview to retry.');}},30000);
  }
- stopPreview(){this.inspection.set(null);this.inspectionBlocks.set([]);this.activities.set([]);this.sourceRange.set(null);this.inspectionTruncated.set(false);this.inspectionUnmapped.set([]);clearTimeout(this.previewTimer);this.readyConsumed=true;this.channel='';this.runId++;this.previewHtml.set(null);this.previewStatus.set('idle');}
+ stopPreview(){this.inspection.set(null);this.inspectionBlocks.set([]);this.activities.set([]);this.trace.set(null);this.traceAttempted.set(false);this.selectedTraceStep.set(-1);this.sourceRange.set(null);this.inspectionTruncated.set(false);this.inspectionUnmapped.set([]);clearTimeout(this.previewTimer);this.readyConsumed=true;this.channel='';this.runId++;this.previewHtml.set(null);this.previewStatus.set('idle');}
  showHint(){this.hintCount.update(count=>Math.min(count+1,this.lesson().hints.length));}
  revealSolution(){this.setSource(this.lesson().solution);this.message.set('Solution loaded. Run the challenge checks to see how it behaves.');this.runPreview();}
  resetLesson(){this.chooseLesson(this.lesson());}
@@ -86,6 +88,14 @@ export class App implements OnInit,OnDestroy {
  private sendPreview(type:string,payload:Record<string,unknown>={}){if(!this.readyConsumed||!this.previewHtml())return;this.previewFrame?.nativeElement.contentWindow?.postMessage({type,channel:this.channel,runId:this.runId,...payload},'*');}
  toggleInspection(){this.inspectionEnabled.update(value=>!value);this.sendPreview('learning:inspect-mode',{enabled:this.inspectionEnabled()});if(!this.inspectionEnabled())this.inspection.set(null);}
  unpinInspection(){this.sendPreview('learning:unpin');}
+ selectTraceStep(index:number){
+  const trace=this.trace();if(!trace||this.previewStale())return;
+  const block=this.inspectionBlocks().find(item=>item.id===(index<2?trace.eventId:trace.bindingId));if(!block)return;
+  this.selectedTraceStep.set(index);this.inspectionEnabled.set(true);this.sendPreview('learning:inspect-mode',{enabled:true});
+  this.sendPreview('learning:focus-block',{blockId:block.id,pin:true});
+  this.sourceRange.set({startLine:block.startLine,endLine:block.endLine,startColumn:block.startColumn,endColumn:block.endColumn,start:block.start,end:block.end});
+  this.mobileTab.set(index===3?'preview':'editor');
+ }
  openMappedSource(){if(this.previewStale()){this.message.set('Run the latest source before highlighting it. The block shown belongs to the previous run.');return;}const block=this.inspectedBlock();if(block){this.sourceRange.set({startLine:block.startLine,endLine:block.endLine,startColumn:block.startColumn,endColumn:block.endColumn,start:block.start,end:block.end});this.mobileTab.set('editor');}}
  focusSource(range:{startLine:number;endLine:number;startColumn?:number;endColumn?:number;start?:number;end?:number},openEditor=false){
   if(!range||!Number.isFinite(range.startLine)||!Number.isFinite(range.endLine))return;
@@ -122,6 +132,13 @@ export class App implements OnInit,OnDestroy {
   const changes=Array.isArray(item.changes)?item.changes.filter(entry=>entry&&typeof entry.name==='string'&&typeof entry.before==='string'&&typeof entry.after==='string').slice(0,15).map(entry=>({name:entry.name.slice(0,80),before:entry.before.slice(0,300),after:entry.after.slice(0,300)})):[];
   const activity:InspectionActivity={id:Number.isFinite(item.id)?item.id:Date.now(),kind:item.kind,phase:item.phase.slice(0,150),at:Number.isFinite(item.at)?item.at:Date.now(),blockId:typeof item.blockId==='string'?item.blockId.slice(0,100):null,eventName:item.eventName.slice(0,80),handler:item.handler.slice(0,350),changes};
   this.activities.update(items=>[activity,...items].slice(0,18));
+ }
+ private receiveTrace(value:unknown){
+  this.traceAttempted.set(true);this.selectedTraceStep.set(-1);
+  if(!value||typeof value!=='object'){this.trace.set(null);return;}
+  const item=value as InspectionTrace;
+  if(typeof item.eventId!=='string'||typeof item.bindingId!=='string'||typeof item.name!=='string'||typeof item.value!=='string'||typeof item.text!=='string'||!this.inspectionBlocks().some(block=>block.id===item.eventId)||!this.inspectionBlocks().some(block=>block.id===item.bindingId)){this.trace.set(null);return;}
+  this.trace.set({eventId:item.eventId,bindingId:item.bindingId,name:item.name.slice(0,80),value:item.value.slice(0,500),text:item.text.slice(0,700)});
  }
  private markComplete(){const generation=this.accountGeneration;const id=this.lesson().id;if(!this.completed().includes(id))this.completed.update(ids=>[...ids,id]);this.persist();if(this.user())void this.request('/api/learning/progress',{method:'PUT',body:JSON.stringify({completedLessonIds:this.completed()})}).catch(()=>{if(generation===this.accountGeneration)this.message.set('Completed in this tab; cloud sync failed. Run checks again when online to retry.');});}
  private restoreGuest(){
