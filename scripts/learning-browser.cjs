@@ -13,6 +13,17 @@ const {learningLessons}=require('../apps/angular-compiler-ui/src/app/lessons.ts'
   const updateSource=async source=>{await page.evaluate(value=>{const model=window.monaco.editor.getModels().find(model=>model.getLanguageId()==='typescript');model.setValue(value);},source);};
   for(let index=0;index<learningLessons.length;index++){
    const lesson=learningLessons[index];await selectLesson(index);
+   if(lesson.id==='signals'){
+    const preview=page.frameLocator('iframe[title="Live Angular preview"]');
+    const empty=preview.getByText('Awaiting the first counter tick',{exact:true});
+    await empty.waitFor();
+    await preview.locator('#increment').click();
+    await preview.getByText('Count: 1',{exact:true}).waitFor();
+    assert.equal(await empty.count(),0,'The empty state must disappear on the first tick');
+    await preview.locator('#increment').click();
+    await preview.getByText('Count: 2',{exact:true}).waitFor();
+    assert.equal(await empty.count(),0,'The empty state must remain hidden after later ticks');
+   }
    await page.getByRole('button',{name:'Check challenge',exact:true}).click();
    await page.waitForFunction(count=>document.querySelectorAll('.check-results li').length===count&&document.querySelectorAll('.check-results li:not(.passed)').length>0,lesson.checks.length);
    await updateSource(lesson.solution);

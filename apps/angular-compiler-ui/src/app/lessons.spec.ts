@@ -1,7 +1,38 @@
+import { Component, computed, signal } from '@angular/core';
+import { TestBed } from '@angular/core/testing';
 import { describe, expect, it } from 'vitest';
 import { learningLessons } from './lessons';
 
+@Component({ standalone: true, template: '' })
+class CounterTestComponent {
+  count = signal(0);
+  doubled = computed(() => this.count() * 2);
+  next = (value: number) => value + 1;
+}
+
 describe('Angular Learning Lab lessons', () => {
+  it.each(['source', 'solution'] as const)('shows the counter empty state only before the first tick in the %s', async version => {
+    const lesson = learningLessons.find(item => item.id === 'signals');
+    const template = lesson?.[version].match(/template: `([\s\S]*?)`/)?.[1];
+    expect(template).toBeDefined();
+    await TestBed.configureTestingModule({ imports: [CounterTestComponent] })
+      .overrideComponent(CounterTestComponent, { set: { template } })
+      .compileComponents();
+    const fixture = TestBed.createComponent(CounterTestComponent);
+    fixture.detectChanges();
+    const page = fixture.nativeElement as HTMLElement;
+    const label = () => Array.from(page.querySelectorAll('p')).filter(p => p.textContent?.trim() === 'Awaiting the first counter tick');
+    expect(label()).toHaveLength(1);
+    const button = page.querySelector<HTMLButtonElement>('#increment');
+    expect(button).not.toBeNull();
+    button?.click();
+    fixture.detectChanges();
+    expect(label()).toHaveLength(0);
+    button?.click();
+    fixture.detectChanges();
+    expect(label()).toHaveLength(0);
+  });
+
   it('keeps the original lessons and adds change-detection and rendering tasks', () => {
     expect(learningLessons.map(lesson => lesson.id)).toEqual([
       'signals',
