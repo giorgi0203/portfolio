@@ -10,7 +10,8 @@ describe('Angular Learning Lab lessons', () => {
       'forms',
       'communication',
       'change-detection',
-      'rendering'
+      'rendering',
+      'injection'
     ]);
 
     const changeDetection = learningLessons.find(lesson => lesson.id === 'change-detection');
@@ -30,5 +31,11 @@ describe('Angular Learning Lab lessons', () => {
     expect(rendering?.source).toContain('@empty');
     expect(rendering?.hints.length).toBeGreaterThan(0);
     expect(rendering?.checks.map(check => check.kind)).toContain('click-text');
+
+    const injection = learningLessons.find(lesson => lesson.id === 'injection');
+    expect(injection?.source).toContain('inject(TraceCounter)');
+    expect(injection?.source).not.toContain('providers: [TraceCounter]');
+    expect(injection?.solution).toContain('providers: [TraceCounter]');
+    expect(injection?.checks.map(check => check.kind)).toContain('click-text');
   });
 });
