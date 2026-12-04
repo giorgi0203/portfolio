@@ -27,6 +27,9 @@ const signalsSource = `import { Component, signal, computed } from '@angular/cor
     <h2>A tiny signal counter</h2>
     <p>Count: {{ count() }}</p>
     <p>Double: {{ doubled() }}</p>
+    @if (count() === 0) {
+      <p>Awaiting the first counter tick</p>
+    }
     <button id="increment" (click)="count.update(next)">Add one</button>
   \`,
   styles: ['button { padding: 10px 18px; }']
