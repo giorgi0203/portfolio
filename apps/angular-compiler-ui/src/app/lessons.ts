@@ -213,6 +213,76 @@ export class DemoComponent {
   dismissFirst() { this.notices.update(notices => notices.slice(1)); }
 }`;
 
+const injectionSource = `import { Component, Injectable, Injector, inject, signal } from '@angular/core';
+
+@Injectable({ providedIn: 'root' })
+export class TraceCounter {
+  private static created = 0;
+  label = 'Instance #' + ++TraceCounter.created;
+  count = signal(0);
+  increment() { this.count.update(value => value + 1); }
+}
+
+@Component({
+  selector: 'lab-sibling-a',
+  standalone: true,
+  template: \`
+    <h3>Sibling A</h3>
+    <button id="a-trace" (click)="trace()">Select inject(TraceCounter)</button>
+    <p id="a-provider">{{ provider() }}</p>
+    <p id="a-instance">Sibling A instance: {{ counter.label }}</p>
+    <button id="a-count" (click)="counter.increment()">Count in A</button>
+    <p id="a-total">Sibling A count: {{ counter.count() }}</p>
+  \`
+})
+export class SiblingAComponent {
+  private injector = inject(Injector);
+  counter = inject(TraceCounter);
+  provider = signal('Select the inject() call to see its provider.');
+  trace() {
+    const own = this.injector.get(TraceCounter, null, { self: true });
+    this.provider.set(own
+      ? 'Sibling A resolves inject(TraceCounter) from its own component provider.'
+      : 'Sibling A resolves inject(TraceCounter) from the root provider.');
+  }
+}
+
+@Component({
+  selector: 'lab-sibling-b',
+  standalone: true,
+  template: \`
+    <h3>Sibling B</h3>
+    <button id="b-trace" (click)="trace()">Select inject(TraceCounter)</button>
+    <p id="b-provider">{{ provider() }}</p>
+    <p id="b-instance">Sibling B instance: {{ counter.label }}</p>
+    <button id="b-count" (click)="counter.increment()">Count in B</button>
+    <p id="b-total">Sibling B count: {{ counter.count() }}</p>
+  \`
+})
+export class SiblingBComponent {
+  private injector = inject(Injector);
+  counter = inject(TraceCounter);
+  provider = signal('Select the inject() call to see its provider.');
+  trace() {
+    const own = this.injector.get(TraceCounter, null, { self: true });
+    this.provider.set(own
+      ? 'Sibling B resolves inject(TraceCounter) from its own component provider.'
+      : 'Sibling B resolves inject(TraceCounter) from the root provider.');
+  }
+}
+
+@Component({
+  selector: 'app-demo',
+  standalone: true,
+  imports: [SiblingAComponent, SiblingBComponent],
+  template: \`
+    <h2>Who provided this?</h2>
+    <lab-sibling-a />
+    <lab-sibling-b />
+  \`
+})
+export class DemoComponent {}`;
+
 export const learningLessons: LearningLesson[] = [
   {
     id: 'signals',
@@ -394,6 +464,40 @@ export const learningLessons: LearningLesson[] = [
       { label: 'The first notice is rendered from the template context', kind: 'text', selector: 'body', expected: 'Release ready' },
       { label: 'Removing a notice renders the next tracked item', kind: 'click-text', selector: '#dismiss', expected: 'Backup complete' },
       { label: 'Removing the final notice renders the empty view', kind: 'click-text', selector: '#dismiss', expected: 'All caught up.' }
+    ]
+  },
+  {
+    id: 'injection',
+    title: 'Who provided this?',
+    topic: 'Dependency injection & providers',
+    minutes: 8,
+    description: 'Trace an inject() call to the provider that resolves it.',
+    challenge: 'Both siblings share the root-provided TraceCounter, so their instance labels and counters match. Give Sibling B its own provider so it gets a separate instance while Sibling A keeps the root one.',
+    explanation: [
+      'inject(TraceCounter) asks Angular for a TraceCounter. Angular searches the component’s own providers first, then its parents, and finally the root injector.',
+      'With providedIn: \'root\', both siblings find the same root provider, so they receive the same instance. Their labels match and clicking either button moves both counters.',
+      'Adding providers: [TraceCounter] to a component creates a new instance for that component and its children. It now resolves the token before the search reaches the root.',
+      'A sibling without that provider is unaffected and keeps using the root instance.'
+    ],
+    hints: [
+      'Select both inject() calls and compare which provider each one reports.',
+      'Add providers: [TraceCounter] to the @Component metadata of Sibling B only.'
+    ],
+    source: injectionSource,
+    solution: injectionSource.replace(
+      `  selector: 'lab-sibling-b',
+  standalone: true,`,
+      `  selector: 'lab-sibling-b',
+  standalone: true,
+  providers: [TraceCounter],`
+    ),
+    checks: [
+      { label: 'Sibling A resolves from the root provider', kind: 'click-text', selector: '#a-trace', expected: 'Sibling A resolves inject(TraceCounter) from the root provider.' },
+      { label: 'Sibling B resolves from its own provider', kind: 'click-text', selector: '#b-trace', expected: 'Sibling B resolves inject(TraceCounter) from its own component provider.' },
+      { label: 'Sibling B gets its own instance label', kind: 'text', selector: '#b-instance', expected: 'Sibling B instance: Instance #2' },
+      { label: 'Sibling A keeps the root instance', kind: 'text', selector: '#a-instance', expected: 'Sibling A instance: Instance #1' },
+      { label: 'Counting in A leaves B at zero', kind: 'click-text', selector: '#a-count', expected: 'Sibling A count: 1' },
+      { label: 'Sibling B counter has diverged', kind: 'text', selector: '#b-total', expected: 'Sibling B count: 0' }
     ]
   }
 ];
