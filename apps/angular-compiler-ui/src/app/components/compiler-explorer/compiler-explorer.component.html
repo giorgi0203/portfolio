@@ -5,12 +5,37 @@
   </header>
   @if(isCompiling()){<div class="compiler-notice" role="status"><span class="busy-dot"></span> Angular is compiling this source. The preview runs separately in your browser.</div>}
   @if(stale()){<div class="compiler-notice stale-output" role="status">Source changed. This output belongs to the last compilation. Compile again to reconnect source highlighting.</div>}
+  @if(pinned();as pin){
+    <details class="comparison" open>
+      <summary>Compare pinned compilation</summary>
+      <div class="comparison-content">
+        <p>Before: {{pin.path}} · Edit one template line, then compile again to compare.</p>
+        <button type="button" class="subtle-button" (click)="pinned.set(null)">Unpin compilation</button>
+        @if(isCompiling()){<p role="status">Compiling the after result…</p>}
+        @else if(comparisonFile();as after){
+          @if(stale()){<p role="status">After result is stale: it belongs to the last compilation, not the current source.</p>}
+          @if(change();as edit){
+            <p>Changed source line {{edit.line}}:</p>
+            <div class="comparison-grid source-comparison"><div><strong>Before</strong><pre><mark>{{edit.before}}</mark></pre></div><div><strong>After</strong><pre><mark>{{edit.after}}</mark></pre></div></div>
+            @if(edit.example){<p>Approximate generated-code source match: the dynamic binding <code>[title]="name()"</code> needs an update instruction so Angular can refresh the property. The static attribute <code>title="Hello"</code> does not need an update instruction.</p>}
+            @else{<p>Template mapping for this edit is unsupported; generated-code source matches are approximate.</p>}
+          }@else if(pin.source===compiledSource()){<p>No compiled source edit yet.</p>}
+          @else{<p>Template mapping is unsupported for this change. Compare one edited line; generated-code source matches are approximate.</p>}
+          <div class="comparison-grid generated-comparison" aria-label="Before and after generated instructions">
+            <div><h3>Before · pinned</h3><pre tabindex="0"><code>{{pin.content}}</code></pre></div>
+            <div><h3>After · last compilation</h3><pre tabindex="0"><code>{{after.content}}</code></pre></div>
+          </div>
+        }@else{<p>After output unavailable for the pinned file. Compile successfully to compare.</p>}
+      </div>
+    </details>
+  }
   @if(!result()&&!isCompiling()){
     <div class="empty-compiler"><span class="empty-glyph" aria-hidden="true">{{ '{ }' }}</span><h3>See the instructions behind your component.</h3><p>Compile the current code, then select a generated instruction. Read what it creates, updates, or connects, and jump to a related source block when one can be identified.</p><div class="compiler-stages"><span><b>1</b> Your component + template</span><span aria-hidden="true">→</span><span><b>2</b> Angular AOT compiler</span><span aria-hidden="true">→</span><span><b>3</b> Generated JavaScript</span></div><p class="compiler-footnote">This panel displays actual compiler results. It does not simulate instruction-by-instruction execution.</p></div>
   }
   @if(result();as outcome){
     @if(!outcome.success){<div class="compiler-error" role="alert"><h3>The compiler found something to fix.</h3><ul>@for(diagnostic of outcome.diagnostics;track $index){<li><strong>{{diagnostic.category}}</strong> @if(diagnostic.file){<code>{{diagnostic.file}}{{diagnostic.line?':'+diagnostic.line:''}}{{diagnostic.col?':'+diagnostic.col:''}}</code>}<span>{{diagnostic.message}}</span></li>}</ul><p>The running preview and this AOT check are separate. A successful preview does not hide compiler errors.</p></div>}
     @else {
+      <div class="comparison-actions"><button type="button" class="subtle-button" (click)="pin()" [disabled]="stale()||isCompiling()||!file()">Pin compiled template</button></div>
       <div class="compiler-toolbar"><div class="file-tabs" role="group" aria-label="Generated files">@for(entry of files();track entry.path){<button type="button" [class.active]="file()?.path===entry.path" (click)="filePath.set(entry.path)" [attr.aria-pressed]="file()?.path===entry.path">{{entry.path}}</button>}</div><div class="view-tabs" role="group" aria-label="Generated code display"><button type="button" [class.active]="view()==='annotated'" [attr.aria-pressed]="view()==='annotated'" (click)="view.set('annotated')">Annotated</button><button type="button" [class.active]="view()==='raw'" [attr.aria-pressed]="view()==='raw'" (click)="view.set('raw')">Raw</button></div></div>
       <div class="explorer-layout">
         <div class="code-section"><div class="code-heading"><span>{{view()==='annotated'?'Reading notes are added above the real emitted lines.':'Exact emitted JavaScript, unchanged.'}}</span><div><button type="button" (click)="copy()">{{copied()?'Copied':'Copy raw'}}</button><button type="button" (click)="download()">Download raw</button></div></div><div class="generated-code" tabindex="0" aria-label="Generated JavaScript">

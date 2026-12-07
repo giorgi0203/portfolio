@@ -12,6 +12,7 @@ export class CompilerExplorerComponent {
   isCompiling=input(false);
   source=input('');
   compiledSource=input('');
+  accountKey=input('');
   selectedSource=input<{startLine:number;endLine:number;start?:number;end?:number}|null>(null);
   serverStatus=input<'checking'|'online'|'offline'>('checking');
   sourceFocus=output<SourceMatch>();
@@ -22,10 +23,24 @@ export class CompilerExplorerComponent {
   filePath=signal('');
   selectedId=signal('');
   copied=signal(false);
+  pinned=signal<{source:string;path:string;content:string}|null>(null);
   readonly phases=[{id:'all',label:'All'},{id:'creation',label:'Creation'},{id:'update',label:'Update'},{id:'definition',label:'Definition'},{id:'event',label:'Event callbacks'},{id:'helper',label:'Helpers'}] as const;
   readonly files=computed(()=>{const value=this.result();return value?.success?value.files:[];});
   readonly file=computed(()=>this.files().find(file=>file.path===this.filePath())||this.files().find(file=>file.path.includes('component'))||this.files()[0]);
   readonly stale=computed(()=>!!this.result()?.success&&this.compiledSource()!==this.source());
+  readonly comparisonFile=computed(()=>{const pin=this.pinned(),result=this.result();return pin&&result?.success?result.files.find(file=>file.path===pin.path):undefined;});
+  readonly change=computed(()=>{
+    const pin=this.pinned(),file=this.comparisonFile();if(!pin||!file)return null;
+    const before=pin.source.split('\n'),after=this.compiledSource().split('\n');
+    if(before.length!==after.length)return null;
+    const changed=before.map((line,index)=>line===after[index]?-1:index).filter(index=>index>=0);
+    if(changed.length!==1)return null;
+    const index=changed[0],oldLine=before[index],newLine=after[index];
+    const example=/<[\w-]+\b[^>]*\btitle="Hello"[^>]*>/.test(oldLine)
+      && oldLine.replace('title="Hello"','[title]="name()"')===newLine
+      && parseCompilerInstructions(file.content,this.compiledSource(),pin.path).some(instruction=>instruction.phase==='update'&&/ɵɵ(?:dom)?property\s*\(\s*['"]title['"]/i.test(instruction.raw)&&instruction.bindings.includes('name'));
+    return {line:index+1,before:oldLine,after:newLine,example};
+  });
   readonly instructions=computed(()=>{const file=this.file();return file?parseCompilerInstructions(file.content,this.compiledSource(),file.path):[];});
   readonly filtered=computed(()=>this.instructions().filter(instruction=>this.phase()==='all'||instruction.phase===this.phase()));
   readonly lines=computed(()=>{const file=this.file();return file?generatedLines(file.content,this.instructions()):[];});
@@ -43,6 +58,8 @@ export class CompilerExplorerComponent {
       }
     });
     effect(()=>{const instructions=this.instructions();if(!instructions.some(instruction=>instruction.id===this.selectedId()))this.selectedId.set(instructions[0]?.id||'');});
+    effect(()=>{this.accountKey();this.pinned.set(null);});
+    effect(()=>{if(!this.result()&&!this.isCompiling())this.pinned.set(null);});
     effect(()=>{
       const span=this.selectedSource();if(!span||this.stale())return;
       const matches=this.instructions().filter(instruction=>{const match=instruction.sourceMatch;if(!match)return false;return span.start!==undefined&&span.end!==undefined?match.start<span.end&&match.end>span.start:match.startLine<=span.endLine&&match.endLine>=span.startLine;});
@@ -52,6 +69,7 @@ export class CompilerExplorerComponent {
     });
   }
   select(instruction:CompilerInstruction){this.selectedId.set(instruction.id);this.copied.set(false);}
+  pin(){const file=this.file();if(file&&!this.stale()&&!this.isCompiling())this.pinned.set({source:this.compiledSource(),path:file.path,content:file.content});}
   selectLine(line:number){const match=this.instructions().find(instruction=>instruction.line===line);if(match)this.select(match);}
   isSelectedLine(line:number){return this.selected()?.line===line;}
   selectPhase(phase:CompilerPhase|'all'){this.phase.set(phase);const first=this.filtered()[0];if(first)this.selectedId.set(first.id);}
