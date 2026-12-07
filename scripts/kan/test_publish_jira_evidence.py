@@ -9,6 +9,7 @@ from __future__ import annotations
 import io
 import copy
 import hashlib
+import os
 from datetime import datetime, timezone
 from email import policy
 from email.parser import BytesParser
@@ -357,6 +358,73 @@ class ReviewMappingTests(unittest.TestCase):
         client = preparation_client(artifact_info={**artifact(), "digest": "sha256:" + "0" * 64})
         with self.assertRaises(publisher.PublisherError):
             publisher.prepare_evidence(RUN_ID, None, client=client)
+
+
+class AutomaticPublicationTests(unittest.TestCase):
+    def assert_hard_error(self, callback):
+        with self.assertRaises(publisher.PublisherError) as caught:
+            callback()
+        self.assertNotIsInstance(caught.exception, publisher.PublisherSkip)
+
+    def test_automatic_non_kan_review_skips_before_artifact_lookup(self):
+        client = preparation_client(pr={**pull_request(), "title": "Update unrelated documentation"})
+        with self.assertRaises(publisher.PublisherSkip):
+            publisher.prepare_evidence(RUN_ID, None, client=client, automatic=True)
+        self.assertFalse(any("/artifacts" in url for _, url, _, _ in client.calls))
+
+    def test_automatic_draft_review_skips_before_artifact_lookup(self):
+        client = preparation_client(pr={**pull_request(), "draft": True})
+        with self.assertRaises(publisher.PublisherSkip):
+            publisher.prepare_evidence(RUN_ID, None, client=client, automatic=True)
+        self.assertFalse(any("/artifacts" in url for _, url, _, _ in client.calls))
+
+    def test_automatic_superseded_review_skips(self):
+        pr = pull_request()
+        pr["head"]["sha"] = "b" * 40
+        client = preparation_client(pr=pr)
+        with self.assertRaises(publisher.PublisherSkip):
+            publisher.prepare_evidence(RUN_ID, None, client=client, automatic=True)
+        self.assertFalse(any("/artifacts" in url for _, url, _, _ in client.calls))
+
+    def test_manual_draft_and_non_kan_targets_remain_clear_failures(self):
+        for change in ({"draft": True}, {"title": "Update unrelated documentation"}):
+            with self.subTest(change=change):
+                client = preparation_client(pr={**pull_request(), **change})
+                self.assert_hard_error(lambda: publisher.prepare_evidence(RUN_ID, None, client=client))
+
+    def test_automatic_mode_does_not_hide_wrong_workflow_path(self):
+        run = {**review_run(), "path": ".github/workflows/unrelated.yml"}
+        client = preparation_client(run=run)
+        self.assert_hard_error(lambda: publisher.prepare_evidence(RUN_ID, None, client=client, automatic=True))
+
+    def test_automatic_mode_does_not_hide_fork_source_as_draft_skip(self):
+        pr = {**pull_request(), "draft": True}
+        pr["head"]["repo"] = {"full_name": "untrusted/portfolio"}
+        client = preparation_client(pr=pr)
+        self.assert_hard_error(lambda: publisher.prepare_evidence(RUN_ID, None, client=client, automatic=True))
+
+    def test_eligible_automatic_review_still_prepares_all_screenshots(self):
+        prepared = publisher.prepare_evidence(RUN_ID, None, client=preparation_client(), automatic=True)
+        self.assertEqual(prepared["files"], dict(screenshot_entries()))
+
+    def test_automatic_cli_skip_exits_success_without_publishing(self):
+        environment = {"REVIEW_RUN_ID": str(RUN_ID), "JIRA_EMAIL": "test@example.invalid", "JIRA_API_TOKEN": "test-only-token"}
+        output = io.StringIO()
+        with patch.dict(os.environ, environment, clear=True), patch("sys.stdout", output):
+            with patch.object(publisher, "prepare_evidence", side_effect=publisher.PublisherSkip("Draft review")) as prepare:
+                with patch.object(publisher, "publish_evidence") as publish:
+                    self.assertEqual(publisher.main(["--automatic"]), 0)
+        prepare.assert_called_once_with(RUN_ID, None, automatic=True)
+        publish.assert_not_called()
+        self.assertIn('"skipped": "Draft review"', output.getvalue())
+
+    def test_manual_cli_invalid_target_exits_failure(self):
+        environment = {"REVIEW_RUN_ID": str(RUN_ID), "JIRA_EMAIL": "test@example.invalid", "JIRA_API_TOKEN": "test-only-token"}
+        errors = io.StringIO()
+        with patch.dict(os.environ, environment, clear=True), patch("sys.stderr", errors):
+            with patch.object(publisher, "prepare_evidence", side_effect=publisher.PublisherError("Wrong workflow path")):
+                self.assertEqual(publisher.main([]), 1)
+        self.assertIn("Wrong workflow path", errors.getvalue())
 
 
 class JiraTransferTests(unittest.TestCase):

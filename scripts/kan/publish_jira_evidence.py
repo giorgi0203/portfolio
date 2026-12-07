@@ -4,6 +4,7 @@
 Normal mode uses REVIEW_RUN_ID, optional GH_TOKEN, JIRA_EMAIL and JIRA_API_TOKEN.
 JIRA_BASE_URL may be the fixed Jira site or its fixed Atlassian scoped gateway.
 --prepare DIR only reads GitHub and writes PNGs plus manifest.json (no Jira auth).
+--automatic skips valid review runs whose PR is unrelated, draft, or no longer current.
 This program belongs on a trusted default-branch runner, never in a PR build.
 """
 
@@ -54,7 +55,7 @@ class PublisherError(RuntimeError):
 
 
 class PublisherSkip(PublisherError):
-    """A qualifying workflow whose conclusion intentionally has no publication."""
+    """A valid automatic event or review conclusion with no publication to make."""
 
 
 class HttpFailure(PublisherError):
@@ -153,7 +154,7 @@ def validate_review_run(run: dict) -> None:
         raise PublisherSkip("Review conclusion is neither success nor failure; no evidence will be published")
 
 
-def validate_pull_request(run: dict, pr: dict) -> str:
+def validate_pull_request(run: dict, pr: dict, *, automatic: bool = False) -> str:
     if not isinstance(pr, dict):
         raise PublisherError("GitHub did not return a pull request")
     positive_integer(pr.get("number"), "Pull request number")
@@ -162,11 +163,18 @@ def validate_pull_request(run: dict, pr: dict) -> str:
         repository = part.get("repo") if isinstance(part, dict) else None
         if not isinstance(repository, dict) or repository.get("full_name") != REPOSITORY:
             raise PublisherError("Pull request source and target must be the portfolio repository")
+    def ineligible(message: str) -> None:
+        # Automatic workflow_run events include legitimate reviews that have no KAN
+        # screenshots. Explicit manual targets must still report a useful error.
+        raise (PublisherSkip if automatic else PublisherError)(message)
+
     if pr["head"].get("sha") != run["head_sha"]:
-        raise PublisherError("Pull request has moved beyond this review SHA; select a review of its current head")
+        ineligible("Pull request has moved beyond this review SHA; select a review of its current head")
+    if pr.get("draft") is True:
+        ineligible("Pull request is a draft; no Jira screenshot evidence will be published")
     match = re.match(r"^(KAN-[1-9][0-9]*)(?=$|[\s:\-\u2013\u2014])", str(pr.get("title", "")))
     if not match:
-        raise PublisherError("Pull request title must start with a canonical uppercase KAN-<number> Jira key")
+        ineligible("Pull request title must start with a canonical uppercase KAN-<number> Jira key")
     return match.group(1)
 
 
@@ -340,7 +348,8 @@ def attachment_filename(pr_number: int, head_sha: str, name: str) -> str:
     return f"kan-review-pr-{pr_number}-{head_sha}-{name}"
 
 
-def prepare_evidence(run_id: int, token: str | None, client: HttpClient | None = None) -> dict:
+def prepare_evidence(run_id: int, token: str | None, client: HttpClient | None = None,
+                     *, automatic: bool = False) -> dict:
     client = client or HttpClient()
     run_id = positive_integer(run_id, "REVIEW_RUN_ID")
     run = github_json(client, f"/repos/{REPOSITORY}/actions/runs/{run_id}", token)
@@ -365,7 +374,7 @@ def prepare_evidence(run_id: int, token: str | None, client: HttpClient | None =
     pr = github_json(client, f"/repos/{REPOSITORY}/pulls/{pr_number}", token)
     if not isinstance(pr, dict) or pr.get("number") != pr_number:
         raise PublisherError("GitHub returned a different pull request than the review association")
-    jira_key = validate_pull_request(run, pr)
+    jira_key = validate_pull_request(run, pr, automatic=automatic)
     expected_name = f"lab-review-pr-{pr_number}-{run['head_sha']}"
     matching = []
     for page in range(1, 11):
@@ -508,12 +517,13 @@ def publish_evidence(evidence: dict, email: str, token: str,
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--prepare", metavar="DIR", help="Only validate GitHub evidence and write PNGs plus manifest.json; no Jira credentials needed")
+    parser.add_argument("--automatic", action="store_true", help="Skip unrelated, draft, or superseded PR reviews instead of failing; use for workflow_run events only")
     args = parser.parse_args(argv)
     try:
         run_id = positive_integer(os.environ.get("REVIEW_RUN_ID", ""), "REVIEW_RUN_ID")
         if not args.prepare and (not os.environ.get("JIRA_EMAIL") or not os.environ.get("JIRA_API_TOKEN")):
             raise PublisherError("JIRA_EMAIL and JIRA_API_TOKEN are required for publishing")
-        evidence = prepare_evidence(run_id, os.environ.get("GH_TOKEN"))
+        evidence = prepare_evidence(run_id, os.environ.get("GH_TOKEN"), automatic=args.automatic)
         if args.prepare:
             write_prepared(evidence, args.prepare)
             print(json.dumps({"prepared": len(evidence["manifest"]["files"]), "jira_key": evidence["manifest"]["jira_key"], "review_run_id": run_id}))

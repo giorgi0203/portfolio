@@ -16,19 +16,43 @@ permissions:
   contents: read
   pull-requests: read
 
-concurrency:
-  group: kan-jira-screenshots-${{ github.event.workflow_run.id || inputs.run_id }}
-  cancel-in-progress: false
-
 jobs:
-  publish:
-    name: Attach review screenshots
+  resolve:
+    name: Resolve review source commit
     if: >-
       ${{ github.event_name == 'workflow_dispatch' ||
           github.event.workflow_run.conclusion == 'success' ||
           github.event.workflow_run.conclusion == 'failure' }}
     runs-on: ubuntu-latest
+    timeout-minutes: 3
+    outputs:
+      head_sha: ${{ steps.review.outputs.head_sha }}
+    steps:
+      # This metadata-only job has no Jira environment or credentials. Resolve the
+      # same lock key for automatic completion events and manual run-ID replays.
+      - name: Read source SHA from the fixed repository
+        id: review
+        env:
+          REVIEW_RUN_ID: ${{ github.event.workflow_run.id || inputs.run_id }}
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$REVIEW_RUN_ID" =~ ^[1-9][0-9]*$ ]] || { echo 'Review run ID must be a positive integer'; exit 1; }
+          head_sha=$(gh api "repos/giorgi0203/portfolio/actions/runs/$REVIEW_RUN_ID" --jq .head_sha)
+          [[ "$head_sha" =~ ^[0-9a-f]{40}$ ]] || { echo 'Review run has no valid source SHA'; exit 1; }
+          printf 'head_sha=%s\n' "$head_sha" >> "$GITHUB_OUTPUT"
+
+  publish:
+    name: Attach review screenshots
+    needs: resolve
+    runs-on: ubuntu-latest
     timeout-minutes: 10
+    concurrency:
+      # Distinct run IDs reviewing the same source commit share Jira filenames.
+      # Serialize their attachment read/upload sequence, including manual replays.
+      group: kan-jira-screenshots-${{ needs.resolve.outputs.head_sha }}
+      cancel-in-progress: false
     # Configure this environment to allow deployments from the default branch only.
     # Store JIRA_EMAIL and JIRA_API_TOKEN as its environment secrets.
     environment: jira-review-evidence
@@ -40,7 +64,8 @@ jobs:
           persist-credentials: false
 
       # Failed reviews can still contain useful partial screenshots.
-      # The publisher validates the run and treats a missing artifact as a failure.
+      # Unrelated, draft, and superseded PRs are normal automatic no-ops. For an
+      # eligible KAN review, a missing artifact remains a clear failure.
       # PR code and artifact contents are never executed by this workflow.
       - name: Publish screenshot attachments
         env:
@@ -50,4 +75,9 @@ jobs:
           JIRA_API_TOKEN: ${{ secrets.JIRA_API_TOKEN }}
           # The publisher allows only this Jira site or its scoped-token API URL.
           JIRA_BASE_URL: ${{ vars.JIRA_BASE_URL || 'https://giorgi1997arabuli.atlassian.net' }}
-        run: python3 scripts/kan/publish_jira_evidence.py
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = workflow_run ]; then
+            python3 scripts/kan/publish_jira_evidence.py --automatic
+          else
+            python3 scripts/kan/publish_jira_evidence.py
+          fi

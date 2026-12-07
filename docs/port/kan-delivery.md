@@ -8,9 +8,9 @@ Mark a Learning Lab PR ready for review to run the build, unit tests and browser
 
 ### Jira screenshot attachments
 
-The implementation has two parts: [the screenshot publishing workflow](../../.github/workflows/kan-jira-screenshots.yml) runs the trusted default-branch [publisher](../../scripts/kan/publish_jira_evidence.py), which validates the review artifact and uploads its PNGs to the Jira ticket. Port continues to handle review comments and Jira status transitions.
+The GitHub review captures the screenshots. A second job validates the review artifact and attaches the PNGs to the Jira ticket. Port posts the review comment and manages eligible Jira status transitions. [Publishing workflow](../../.github/workflows/kan-jira-screenshots.yml) · [Publisher](../../scripts/kan/publish_jira_evidence.py)
 
-The publisher starts after **Learning Lab review evidence** completes with `success` or `failure`. Failed reviews can provide partial screenshots. Other conclusions, including `action_required`, `skipped` and `cancelled`, are skipped. A manual **Publish Learning Lab screenshots to Jira** run accepts the original review's numeric `run_id` and applies the same checks.
+The publisher starts after **Learning Lab review evidence** completes with `success` or `failure`. Failed reviews can provide partial screenshots. Automatic publication skips unrelated, draft and superseded PRs. A manual **Publish Learning Lab screenshots to Jira** run takes the original review's numeric `run_id` and reports an error if its PR is ineligible.
 
 The source must be a completed `pull_request` run of `.github/workflows/kan-review.yml` in `giorgi0203/portfolio`, with one associated same-repository PR. The PR's current head must still match the reviewed SHA, and its title must start with a canonical uppercase `KAN-<number>` key. The publisher accepts exactly one unexpired artifact named `lab-review-pr-<PR>-<SHA>`. It validates the archive and PNG contents and allows only `learning-lab.png`, `01-default.png` and `02-onpush.png`. Limits are 32 MiB for the archive, 8 MiB per PNG and 20 MiB for all PNGs. PR code and artifact contents are treated as data; the publishing job checks out only the default branch.
 
@@ -22,7 +22,7 @@ The source must be a completed `pull_request` run of `.github/workflows/kan-revi
 
 ### Retry and backfill
 
-Retry the publishing workflow for the same review `run_id` after correcting configuration or a transient API failure. Per-run concurrency serializes matching runs. Attachments use deterministic names, `kan-review-pr-<PR>-<full SHA>-<source filename>`. The publisher first reads Jira's attachment list, then skips PNGs with an existing match by name, size and PNG MIME type. Conflicting or duplicate metadata fails the run for inspection. A retry can therefore resume after only some screenshots were attached.
+Retry the publishing workflow for the same review `run_id` after correcting configuration or a transient API failure. Automatic runs and manual replays for the same source commit publish one at a time. Attachments use deterministic names, `kan-review-pr-<PR>-<full SHA>-<source filename>`. The publisher first reads Jira's attachment list, then skips PNGs with an existing match by name, size and PNG MIME type. Conflicting or duplicate metadata fails the run for inspection. A retry can resume after only some screenshots were attached.
 
 An upload POST is never automatically repeated. After a network failure, timeout, HTTP 408/429 or server error, the publisher rereads the attachment list once. A matching attachment confirms success; an unconfirmed result fails with instructions to retry later. This avoids immediately repeating an upload whose response may have been lost.
 
