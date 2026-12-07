@@ -176,6 +176,126 @@ export class DemoComponent {
   }
 }`;
 
+const checkOrChangeSource = `import { ChangeDetectionStrategy, ChangeDetectorRef, Component, ElementRef, EventEmitter, Injectable, Input, Output, inject } from '@angular/core';
+
+@Injectable()
+export class CheckTrace {
+  active = false;
+  checked: string[] = [];
+  read(name: string, value: string | number) {
+    if (this.active && !this.checked.includes(name)) this.checked.push(name);
+    return value;
+  }
+}
+
+@Component({
+  selector: 'lab-default-counter',
+  standalone: true,
+  changeDetection: ChangeDetectionStrategy.Default,
+  template: \`
+    <h3>{{ label }} counter · Default</h3>
+    <p>Count: <span [id]="'count-' + label.toLowerCase()" [class.updated]="updated">{{ trace.read(label, count) }}</span></p>
+    <button [id]="'increment-' + label.toLowerCase()" [disabled]="disabled" (click)="increment.emit()">Increment</button>
+  \`,
+  styles: ['.updated { background: #ffe08a; outline: 2px solid #a86600; }']
+})
+export class DefaultCounterComponent {
+  @Input() label = '';
+  @Input() count = 0;
+  @Input() updated = false;
+  @Input() disabled = false;
+  @Output() increment = new EventEmitter<void>();
+  trace = inject(CheckTrace);
+}
+
+@Component({
+  selector: 'lab-onpush-counter',
+  standalone: true,
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: \`
+    <h3>{{ label }} counter · OnPush</h3>
+    <p>Count: <span [id]="'count-' + label.toLowerCase()" [class.updated]="updated">{{ trace.read(label, count) }}</span></p>
+    <button [id]="'increment-' + label.toLowerCase()" [disabled]="disabled" (click)="increment.emit()">Increment</button>
+  \`,
+  styles: ['.updated { background: #ffe08a; outline: 2px solid #a86600; }']
+})
+export class OnPushCounterComponent extends DefaultCounterComponent {}
+
+@Component({
+  selector: 'app-demo',
+  standalone: true,
+  imports: [DefaultCounterComponent, OnPushCounterComponent],
+  providers: [CheckTrace],
+  template: \`
+    <h2>Check or Change?</h2>
+    <p>Click either Increment, switch the untouched sibling to OnPush, then repeat the same click.</p>
+    <span hidden>{{ trace.read('App', '') }}</span>
+    <div class="counters">
+      @if (onPush && firstClicked !== 'Left') {
+        <lab-onpush-counter label="Left" [count]="left" [updated]="updated.includes('Left')" [disabled]="disabled('Left')" (increment)="increment('Left')" />
+      } @else {
+        <lab-default-counter label="Left" [count]="left" [updated]="updated.includes('Left')" [disabled]="disabled('Left')" (increment)="increment('Left')" />
+      }
+      @if (onPush && firstClicked !== 'Right') {
+        <lab-onpush-counter label="Right" [count]="right" [updated]="updated.includes('Right')" [disabled]="disabled('Right')" (increment)="increment('Right')" />
+      } @else {
+        <lab-default-counter label="Right" [count]="right" [updated]="updated.includes('Right')" [disabled]="disabled('Right')" (increment)="increment('Right')" />
+      }
+    </div>
+    <button id="switch-onpush" [disabled]="!firstClicked || onPush" (click)="onPush = true">Switch untouched sibling to OnPush</button>
+    <h3>Component tree · checked in the latest run</h3>
+    <ul id="component-tree">
+      <li [class.checked]="checked.includes('App')">App</li>
+      <li [class.checked]="checked.includes('Left')">Left counter</li>
+      <li [class.checked]="checked.includes('Right')">Right counter</li>
+    </ul>
+    <p>Green marks a checked component; gold marks a counter text node updated by Angular.</p>
+    <div class="summary">
+      <section id="default-run"><h3>Both Default</h3><p>Checked: {{ runs[0]?.checked || '—' }}</p><p>Updated text: {{ runs[0]?.updated || '—' }}</p></section>
+      <section id="onpush-run"><h3>Untouched sibling OnPush</h3><p>Checked: {{ runs[1]?.checked || '—' }}</p><p>Updated text: {{ runs[1]?.updated || '—' }}</p></section>
+    </div>
+  \`,
+  styles: [
+    '.counters, .summary { display: flex; flex-wrap: wrap; gap: 16px; } .counters > *, .summary > * { flex: 1 1 180px; }',
+    '.checked { background: #c6efce; outline: 2px solid #39784b; }'
+  ]
+})
+export class DemoComponent {
+  trace = inject(CheckTrace);
+  private detector = inject(ChangeDetectorRef);
+  private host = inject(ElementRef<HTMLElement>);
+  left = 0;
+  right = 0;
+  firstClicked = '';
+  onPush = false;
+  checked: string[] = [];
+  updated: string[] = [];
+  runs: { checked: string; updated: string }[] = [];
+
+  disabled(name: string) {
+    return !!this.firstClicked && (name !== this.firstClicked || !this.onPush || this.runs.length >= 2);
+  }
+
+  increment(name: string) {
+    if (!this.firstClicked) this.firstClicked = name;
+    const nodes = ['Left', 'Right'].map(label => ({
+      label, element: this.host.nativeElement.querySelector('#count-' + label.toLowerCase())!
+    }));
+    const observer = new MutationObserver(() => {});
+    nodes.forEach(node => observer.observe(node.element, { childList: true, characterData: true, subtree: true }));
+    if (name === 'Left') this.left++; else this.right++;
+    this.trace.checked = [];
+    this.trace.active = true;
+    try { this.detector.detectChanges(); } finally { this.trace.active = false; }
+    const mutations = observer.takeRecords();
+    observer.disconnect();
+    this.checked = [...this.trace.checked];
+    this.updated = nodes.filter(node => mutations.some(mutation => node.element.contains(mutation.target))).map(node => node.label);
+    this.runs.push({ checked: this.checked.join(', ') || 'none', updated: this.updated.map(label => label + ' counter text').join(', ') || 'none' });
+    this.detector.markForCheck();
+  }
+}`;
+
 const renderingSource = `import { NgTemplateOutlet } from '@angular/common';
 import { Component, signal } from '@angular/core';
 
@@ -369,6 +489,32 @@ export const learningLessons: LearningLesson[] = [
     checks: [
       { label: 'The OnPush card starts with Ada', kind: 'text', selector: '#profile-name', expected: 'Ada' },
       { label: 'An immutable signal update refreshes the OnPush input', kind: 'click-text', selector: '#rename', expected: 'Grace' }
+    ]
+  },
+  {
+    id: 'check-or-change',
+    title: 'Check or Change?',
+    topic: 'Change detection & DOM updates',
+    minutes: 6,
+    description: 'Compare checked components with the counter text Angular actually changes.',
+    challenge: 'Increment either counter, switch its untouched sibling to OnPush, then repeat the same increment. Compare the two runs.',
+    explanation: [
+      'A check evaluates a component template; it does not mean every DOM binding changes.',
+      'The experiment records template evaluations during an explicit change-detection pass and observes mutations on the two counter text nodes.',
+      'A Default sibling is checked with its parent. An untouched OnPush sibling with unchanged inputs can be skipped.',
+      'Only the changed counter text needs a DOM update, even when both counters were checked.'
+    ],
+    hints: [
+      'Start with either Increment button, then use the switch before clicking the same counter again.',
+      'Compare the green component tree with the gold counter text and the two summaries.'
+    ],
+    source: checkOrChangeSource,
+    solution: checkOrChangeSource,
+    checks: [
+      { label: 'The first run checks both Default counters', kind: 'click-text', selector: '#increment-left', expected: 'Checked: App, Left, Right' },
+      { label: 'The untouched sibling can use OnPush', kind: 'click-text', selector: '#switch-onpush', expected: 'Right counter · OnPush' },
+      { label: 'The second run skips the untouched sibling', kind: 'click-text', selector: '#increment-left', expected: 'Checked: App, Left' },
+      { label: 'Only the changed counter text is updated', kind: 'text', selector: '#onpush-run', expected: 'Updated text: Left counter text' }
     ]
   },
   {

@@ -10,11 +10,13 @@ describe('Angular Learning Lab lessons', () => {
       'forms',
       'communication',
       'change-detection',
+      'check-or-change',
       'rendering'
     ]);
 
     const changeDetection = learningLessons.find(lesson => lesson.id === 'change-detection');
     const rendering = learningLessons.find(lesson => lesson.id === 'rendering');
+    const checkOrChange = learningLessons.find(lesson => lesson.id === 'check-or-change');
 
     expect(changeDetection).toBeDefined();
     expect(changeDetection?.source).toContain('ChangeDetectionStrategy.OnPush');
@@ -22,6 +24,15 @@ describe('Angular Learning Lab lessons', () => {
     expect(changeDetection?.solution).toContain("({ ...value, name: 'Grace' })");
     expect(changeDetection?.hints.length).toBeGreaterThan(0);
     expect(changeDetection?.checks.map(check => check.kind)).toContain('click-text');
+
+    expect(checkOrChange?.title).toBe('Check or Change?');
+    expect(checkOrChange?.source).toContain('ChangeDetectionStrategy.Default');
+    expect(checkOrChange?.source).toContain('ChangeDetectionStrategy.OnPush');
+    expect(checkOrChange?.source).toContain('observer.takeRecords()');
+    expect(checkOrChange?.source).toContain('this.detector.markForCheck()');
+    expect(checkOrChange?.checks.map(check => check.selector)).toEqual([
+      '#increment-left', '#switch-onpush', '#increment-left', '#onpush-run'
+    ]);
 
     expect(rendering).toBeDefined();
     expect(rendering?.source).toContain('ngTemplateOutletContext');
