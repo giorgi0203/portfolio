@@ -72,3 +72,17 @@ jobs:
           name: portfolio-dist
           path: dist/apps/portfolio/
           retention-days: 1
+
+      - name: Check mobile game engines and production builds
+        run: |
+          npx nx test khinkali-stack
+          npx nx test one-more-stop
+          npx nx build khinkali-stack
+          npx nx build one-more-stop
+
+      - name: Exercise both mobile games in Chrome
+        env:
+          CHROME_PATH: /usr/bin/google-chrome
+        run: |
+          export PLAYWRIGHT_MODULE="$RUNNER_TEMP/bug-browser/node_modules/playwright"
+          node scripts/mobile-games-browser.cjs

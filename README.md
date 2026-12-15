@@ -88,3 +88,10 @@ See [implementation plan](docs/PRODUCT_EXPANSION_PLAN.md) and [active deployment
 Learning Lab now has primary Source, Live Preview/Inspector and Compiler panes. Hover/focus rendered elements or click to pin them; mapped source, real component values and available loop locals are shown together. Source selections can focus the preview. Compiler output has annotated/raw modes, creation/update/event explanations and related-source navigation. Generated-code source matches are marked approximate; stale results and unsupported template mappings are disclosed.
 
 Use the dedicated Learning Lab workflow for browser-only updates: build `angular-compiler-ui`, run its unit/privacy and browser suites, then `python3 scripts/package-learning-lab.py`. See [inspector notes](docs/LEARNING_INSPECTOR.md). This scoped deployment preserves account/AOT proxies and other apps. The historical initial-product provisioning job is disabled to prevent overwriting its independent static root.
+
+## Pocket arcade
+
+- [Khinkali Stack](https://stack.giorgi.app/) — tap to stack Georgian dumplings on a wobbling plate.
+- [One More Stop](https://minibus.giorgi.app/) — hold to accelerate, release to brake and pick up passengers.
+
+Both games support touch/keyboard, explicit pause, optional sound and device-local best scores. See [arcade development and deployment](docs/MOBILE_GAMES.md).

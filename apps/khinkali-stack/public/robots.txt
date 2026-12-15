@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://stack.giorgi.app/sitemap.xml
