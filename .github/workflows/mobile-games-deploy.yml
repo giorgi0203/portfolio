@@ -1,0 +1,73 @@
+name: Deploy the pocket arcade
+on:
+  push:
+    branches: [codex/mobile-games, main]
+    paths: ['.github/workflows/mobile-games-deploy.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: giorgi-mobile-games-deployment
+  cancel-in-progress: false
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - name: Install the verified static games with scoped rollback
+        uses: appleboy/ssh-action@v1.0.0
+        with:
+          host: ${{ secrets.DROPLET_HOST }}
+          username: ${{ secrets.DROPLET_USERNAME }}
+          key: ${{ secrets.DROPLET_SSH_KEY }}
+          passphrase: ${{ secrets.DROPLET_SSH_PASSPHRASE }}
+          command_timeout: 7m
+          script: |
+            set -eu
+            stage=/var/tmp/giorgi-mobile-games-${{ github.sha }}
+            mkdir -p "$stage"
+            trap 'rm -rf -- "$stage"' EXIT
+            curl -fsSL --max-time 90 https://raw.githubusercontent.com/giorgi0203/portfolio/1858ca96a0a2450e650e72bcdef2b66543aa3d79/mobile-games-deploy.tar.gz -o "$stage/bundle.tar.gz"
+            printf '%s  %s\n' '159e40d01941e0aecefd3aeb2196a98440a922c4f0ed8be7e28034428e94333d' "$stage/bundle.tar.gz" | sha256sum --check --strict
+            tar -xzf "$stage/bundle.tar.gz" -C "$stage" --no-same-owner
+            sudo -n bash "$stage/deploy/install-mobile-games.sh" "$stage" ${{ github.sha }}
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install browser harness
+        run: npm install --prefix "$RUNNER_TEMP/arcade-browser" --ignore-scripts --no-audit --no-fund playwright@1.56.1
+      - name: Play both games over real public HTTPS
+        env:
+          STACK_URL: https://stack.giorgi.app
+          MINIBUS_URL: https://minibus.giorgi.app
+          CHROME_PATH: /usr/bin/google-chrome
+        run: |
+          export PLAYWRIGHT_MODULE="$RUNNER_TEMP/arcade-browser/node_modules/playwright"
+          node scripts/mobile-games-browser.cjs
+      - name: Verify canonical URLs, indexing files and production policies
+        run: |
+          node <<'JS'
+          const assert=require('node:assert/strict');
+          (async()=>{
+            for(const [host,title] of [['stack','Khinkali Stack'],['minibus','One More Stop']]){
+              const base='https://'+host+'.giorgi.app',response=await fetch(base+'/');assert.equal(response.status,200);
+              const html=await response.text(),csp=response.headers.get('content-security-policy')||'';
+              assert.ok(html.includes(title));assert.ok(html.includes('href="'+base+'/"'));
+              assert.ok(csp.includes("connect-src 'none'"));assert.ok(!csp.includes('unsafe-eval'));
+              assert.ok((await(await fetch(base+'/robots.txt')).text()).includes(base+'/sitemap.xml'));
+              assert.ok((await(await fetch(base+'/sitemap.xml')).text()).includes('<loc>'+base+'/</loc>'));
+            }
+            console.log('PASS both real HTTPS sites, canonical links, robots/sitemap and execution policies');
+          })().catch(e=>{console.error(e);process.exitCode=1});
+          JS
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pocket-arcade-browser-captures
+          path: /tmp/*-*.png
+          retention-days: 7
+  publish-portfolio:
+    needs: deploy
+    uses: ./.github/workflows/portfolio-deploy.yml
+    secrets: inherit
