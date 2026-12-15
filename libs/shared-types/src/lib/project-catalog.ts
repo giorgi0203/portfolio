@@ -66,4 +66,6 @@ export const projectCatalog: CatalogProject[] = [
     category: 'useful',
     label: 'DEBUGGING IN THE WILD',
   },
+  {id:12,title:'Khinkali Stack',description:'Tap to stack Georgian dumplings on a wobbling plate. Find your balance, land a perfect drop and try just one more.',technologies:['JavaScript','Canvas','Mobile game'],githubUrl:'https://github.com/giorgi0203/portfolio/tree/codex/mobile-games/apps/khinkali-stack',liveUrl:'https://stack.giorgi.app/',imageUrl:'/assets/khinkali-stack.svg',category:'play',label:'A DELICATE BALANCE'},
+  {id:13,title:'One More Stop',description:'Hold to accelerate, release to brake. Drive a little Tbilisi minibus and pick up passengers before your shift ends.',technologies:['JavaScript','Canvas','Mobile game'],githubUrl:'https://github.com/giorgi0203/portfolio/tree/codex/mobile-games/apps/one-more-stop',liveUrl:'https://minibus.giorgi.app/',imageUrl:'/assets/one-more-stop.svg',category:'play',label:'ALL ABOARD, TBILISI'},
 ];

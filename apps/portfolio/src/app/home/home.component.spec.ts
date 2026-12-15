@@ -28,7 +28,9 @@ describe('Personal workshop', () => {
     expect(page.querySelector('.hero-portrait')?.getAttribute('alt')).toContain(
       'Giorgi',
     );
-    expect(page.querySelectorAll('[data-app-card]').length).toBe(8);
+    expect(page.querySelector('a[aria-label="Open Khinkali Stack"]')?.getAttribute('href')).toBe('https://stack.giorgi.app/');
+    expect(page.querySelector('a[aria-label="Open One More Stop"]')?.getAttribute('href')).toBe('https://minibus.giorgi.app/');
+    expect(page.querySelectorAll('[data-app-card]').length).toBe(10);
     for(const host of ['example-mcp','mcp','api']) expect(page.querySelector('a[href="https://'+host+'.giorgi.app/"]')).toBeNull();
   });
 
